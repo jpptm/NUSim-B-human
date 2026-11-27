@@ -1,6 +1,8 @@
+This repository serves as a modified version that is compatible with NUbots' simulator for the booster K1, NUSim. All credits go to the authors, and the specified terms of the repository's licence are upheld. 
+
 # B-Human Code Release
 
-This is the official 2026 B-Human code release. Documentation can be found [here](https://docs.b-human.de/coderelease2026/).
+This is the fork of the 2026 B-Human code release. Documentation can be found [here](https://docs.b-human.de/coderelease2026/).
 
 B-Human is a research project. We provide the software as is. We release it as a snapshot of our internal repository on a yearly basis. You can build on this software, but you have to make do with the documentation we released. You may report bugs or problems with newer releases of operating systems or the tools used by opening a GitHub issue. We might give hints on how to solve these problems if we also ran into them since the code release. Do not write emails to the team or any of its members directly. They will not be answered.
 
