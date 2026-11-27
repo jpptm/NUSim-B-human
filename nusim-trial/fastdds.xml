@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+    <participant profile_name="booster_dds" is_default_profile="true">
+        <rtps>
+            <name>booster_dds</name>
+            <port><portBase>7400</portBase></port>
+        </rtps>
+    </participant>
+</profiles>

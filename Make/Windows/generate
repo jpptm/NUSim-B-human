@@ -1,0 +1,11 @@
+#!/bin/bash
+
+cd "$(dirname "$(which "$0")")"
+. "../Common/libBHuman"
+../Common/pullONNXRuntime
+
+cmake.exe -G "Visual Studio 18 2026" -A x64 -S ../CMake -B ../../Build/Windows/CMake
+
+for c in Debug Develop Release; do
+    cmake -DCMAKE_BUILD_TYPE=$c -DBUILD_BOOSTER=ON -G Ninja -S ../CMake -B ../../Build/Linux/CMake/$c/Booster-prefix
+done

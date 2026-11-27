@@ -1,0 +1,67 @@
+#!/bin/bash
+basePath=$(dirname "$(which "$0")")
+CALL=
+FILELIST=
+while true; do
+  case $1 in
+    "")
+      break
+      ;;
+    "-target")
+      TARGET="$2"
+      shift
+      ;;
+    "-isysroot")
+      shift
+      ;;
+    "-filelist")
+      shift
+      FILELIST="$FILELIST$(cat "$1" | tr '\n' '|')"
+      CALL="$CALL $(sed <"$1" "s%\(.*\)%'\1'%" | tr '\n' ' ')"
+      ;;
+    /*.a)
+      FILELIST="$FILELIST$1|"
+      CALL="$CALL '$1'"
+      ;;
+    /*.o)
+      FILELIST="$FILELIST$1|"
+      CALL="$CALL '$1'"
+      ;;
+    "-o")
+      OUTPUT="$2"
+      CALL="$CALL '-o'"
+      ;;
+    "-F"*)
+      ;;
+    "-Xlinker")
+      shift
+      if [ "$1" == "-dependency_info" ]; then
+        shift
+        shift
+        INFO="$1"
+      fi
+      ;;
+    "-mmacosx-version-min="*)
+      ;;
+    "-Wl,-search_paths_first")
+      ;;
+    "-Wl,-headerpad_max_install_names")
+      ;;
+    *)
+      CALL="$CALL '$1'"
+      ;;
+  esac
+  shift
+done
+
+if [ ! -z "$INFO" ]; then
+  (
+    echo ""
+    echo "cctools-973.0.1"
+    echo -n "$FILELIST" | tr '|' '\n' | sed 's%^%|%' | tr '|' $'\x10'
+    echo -n $'\x40'
+    echo "$OUTPUT"
+  ) | tr '\n' '\0' >"$INFO"
+fi
+
+bash -c "\"${basePath}/mold\" -nostdlib --hash-style=gnu --eh-frame-hdr -m aarch64elf -dynamic-linker=/lib/ld-linux-aarch64.so.1 ../../Util/Buildchain/Booster/lib/crt1.o ../../Util/Buildchain/Booster/lib/crti.o ../../Util/Buildchain/Booster/lib/crtbegin.o $CALL ../../Util/Buildchain/Booster/lib/libstdc++.so.6.0.30 --start-group ../../Util/Buildchain/Booster/lib/libm.so.6 --end-group --start-group ../../Util/Buildchain/Booster/lib/libgcc_s.so.1 ../../Util/Buildchain/Booster/lib/libgcc.a --end-group ../../Util/Buildchain/Booster/lib/libgcc.a --start-group ../../Util/Buildchain/Booster/lib/libc.so.6 ../../Util/Buildchain/Booster/lib/libc_nonshared.a --as-needed ../../Util/Buildchain/Booster/lib/ld-linux-aarch64.so.1 --no-as-needed --end-group --start-group ../../Util/Buildchain/Booster/lib/libgcc_s.so.1 ../../Util/Buildchain/Booster/lib/libgcc.a --end-group ../../Util/Buildchain/Booster/lib/libgcc.a ../../Util/Buildchain/Booster/lib/crtend.o ../../Util/Buildchain/Booster/lib/crtn.o"

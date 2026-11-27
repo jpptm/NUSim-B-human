@@ -1,0 +1,88 @@
+#!/bin/bash
+
+set -eu
+
+model=k1
+remoteIp=""
+headId=""
+bodyId=""
+name=""
+
+usage() {
+  echo "usage:"
+  echo "${0} [-h]"
+  echo "${0} [-m <model>] <name>"
+  echo ""
+  echo " <name>     : Name of the robot."
+  echo " <model>    : The robot model (k1 or t1)."
+  echo ""
+  echo " -m         : Defines the robot model. The default is k1."
+  echo " -h         : Display this help."
+  exit 1
+}
+
+parseOptions() {
+  if [ ${1} == "-m" ]; then
+    model=${2}
+    shift
+    shift
+  fi
+  if [ $# -eq 1 ]; then
+    name=${1}
+    return 0
+  else
+    usage
+  fi
+}
+
+addIds() {
+  if [[ $(grep "name = \"${name}\"" "${robotsFile}") ]]; then
+    fatal "The robot ${name} already exists!"
+  else
+    line="{ name = \"${name}\"; robotType = ${model}; }"
+    if [[ $(tr '\n' '|' <"${robotsFile}" | grep '\[|\]') ]]; then
+      sed "s%\[%[|  ${line}%" <"${robotsFile}" \
+      | tr '|' '\n' >/tmp/addRobotIds.tmp \
+      && mv /tmp/addRobotIds.tmp "${robotsFile}"
+    elif [[ $(tr '\n' '|' <"${robotsFile}" | grep '}|\];') ]]; then
+      tr <"${robotsFile}" '\n' '|' \
+      | sed -e "s%},*|\];%},|  ${line}|];%" -e "s%|*$%%" \
+      | tr '|' '\n' >/tmp/addRobotIds.tmp \
+      && mv /tmp/addRobotIds.tmp "${robotsFile}"
+    else
+      fatal "Could not parse ${robotsFile}"
+    fi
+  fi
+}
+
+checkFile() {
+  networkFile="${bhDir}/Config/Robots/${name}/network.cfg"
+  if [ ! -f "${networkFile}" ]; then
+    fatal "Call createRobot for ${name} first!"
+  fi
+}
+
+###############################################################################
+##                                                                           ##
+##  MAIN                                                                     ##
+##                                                                           ##
+###############################################################################
+
+if ! parseOptions "$@"; then
+  checkFile
+  getIdsFromRobot
+else
+  checkFile
+fi
+
+echo ""
+echo "using:"
+echo "  name:     ${name}"
+echo "  model:    ${model}"
+echo ""
+
+createRobotsFile
+addIds
+
+message "Added ${name} to ${robotsFile}."
+message "Don't forget to install the robot!"
