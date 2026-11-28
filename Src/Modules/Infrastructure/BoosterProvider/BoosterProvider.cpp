@@ -71,8 +71,12 @@ BoosterProvider::BoosterProvider()
   char zoneTemperaturePath[] = "/sys/devices/virtual/thermal/thermal_zone0/temp";
   for(size_t i = 0; i < numOfThermalZones; ++i)
   {
+#ifdef BOOSTER_NATIVE
+    zoneTemperatureFiles[i] = -1;
+#else
     zoneTemperatureFiles[i] = ::open(zoneTemperaturePath, O_RDONLY);
     ASSERT(zoneTemperatureFiles[i] >= 0);
+#endif
     ++zoneTemperaturePath[41];
   }
 #endif
@@ -282,6 +286,9 @@ void BoosterProvider::dampingModeHandler()
 
 float BoosterProvider::readTemperature(const size_t zone) const
 {
+#ifdef BOOSTER_NATIVE
+  return SensorData::off;
+#endif
   char buffer[8];
   ssize_t length = ::pread(zoneTemperatureFiles[zone], buffer, 8, 0);
   if(length > 1)
