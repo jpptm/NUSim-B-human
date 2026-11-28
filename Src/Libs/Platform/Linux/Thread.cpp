@@ -62,8 +62,12 @@ void Thread::changePriority()
         VERIFY(!pthread_setschedparam(thread->native_handle(), SCHED_OTHER, &param));
         break;
       default:
+#ifdef BOOSTER_NATIVE
+        VERIFY(!pthread_setschedparam(thread->native_handle(), SCHED_OTHER, &param));
+#else
         param.sched_priority = priority;
         VERIFY(!pthread_setschedparam(thread->native_handle(), SCHED_FIFO, &param));
+#endif
     }
   }
 }

@@ -280,7 +280,11 @@ static bool initInstance()
   // Initialize connection to robot at realtime priority.
   sched_param param;
   param.sched_priority = 21; // One more than Motion
+#ifdef BOOSTER_NATIVE
+  if(false)
+#else
   if(pthread_setschedparam(pthread_self(), SCHED_FIFO, &param))
+#endif
   {
     fprintf(stderr, "Raising priority failed!\n");
     return false;
@@ -362,10 +366,17 @@ int main(int argc, char* argv[])
 
     struct Signal
     {
+#ifdef BOOSTER_NATIVE
+      const std::string signalName = std::string("/bhuman_body_connected") + (getenv("BHUMAN_INSTANCE") ? std::string("_") + getenv("BHUMAN_INSTANCE") : std::string());
+      sem_t* signal;
+      Signal() : signal(sem_open(signalName.c_str(), O_CREAT, 0600, 0)) {}
+      ~Signal() {if(signal) sem_unlink(signalName.c_str());}
+#else
       const char* signalName = "/bhuman_body_connected";
       sem_t* signal;
       Signal() : signal(sem_open(signalName, O_CREAT, 0600, 0)) {}
       ~Signal() {if(signal) sem_unlink(signalName);}
+#endif
     } connected;
 
     if(connected.signal == SEM_FAILED)

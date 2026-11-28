@@ -12,7 +12,9 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <pthread.h>
+#include <cstdlib>
 #include <cstring>
+#include <string>
 #include <sstream>
 #include <ctime>
 #include <cassert>
@@ -67,7 +69,13 @@ public:
     if(data != MAP_FAILED)
       return true;
 
+#ifdef BOOSTER_NATIVE
+    const char* instance = getenv("BHUMAN_INSTANCE");
+    const std::string name = std::string("/bhuman_assert") + (instance ? std::string("_") + instance : std::string());
+    fd = shm_open(name.c_str(), O_CREAT | O_RDWR, S_IRUSR | S_IWUSR);
+#else
     fd = shm_open("/bhuman_assert", O_CREAT | O_RDWR, S_IRUSR | S_IWUSR);
+#endif
     if(fd == -1)
       return false;
 

@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# Mock trial: build B-Human's Booster app (Src/Apps/Booster) natively on x86_64 instead of cross-compiling for the
-# robot's arm64 Orin. Run inside bhuman-trial with the bhuman_trial volume at /work.
+# Build B-Human's Booster app (Src/Apps/Booster) natively on x86_64 for NUSim, instead of cross-compiling for the
+# robot's arm64 Orin. Patches the sources (idempotent: each patch is skipped once applied), then builds.
+#   BHUMAN_DIR  the checkout (default: the parent of this script's directory)
+#   BOOSTER_SDK Booster SDK 1.7.0 (d5d8f7ae76), only needed when Util/BoosterRoboticsSDK/lib/Linux has no x86_64 SDK
+#   JOBS        build jobs (default 8)
+#   PATCH_ONLY  set: patch the sources, don't build
 set -euo pipefail
-cd /work/bhuman
-SDK=/work/sdk/d5d8f7ae76   # Booster SDK 1.7.0, the release whose headers B-Human vendors
+cd "${BHUMAN_DIR:-$(dirname "$(readlink -f "$0")")/..}"
+SDK=${BOOSTER_SDK:-/work/sdk/d5d8f7ae76}   # Booster SDK 1.7.0, the release whose headers B-Human vendors
 
 # 1. BOOSTER_NATIVE: skip the arm64 toolchain and use x86_64 ("Linux") copies of the vendored libraries
 cmake_file=Make/CMake/CMakeLists.txt
@@ -109,6 +113,92 @@ if new not in text:
     open(path, "w").write(text.replace(old, new))
 EOF
 
+# On the robot it has the CPU to itself and runs its threads at SCHED_FIFO. Sharing a machine with the sim, those would
+# starve the sim's physics thread (no LowState for over 50 ms is an emergency), so every thread stays SCHED_OTHER
+python3 - Src/Libs/Platform/Linux/Thread.cpp Src/Apps/Booster/Main.cpp <<'EOF'
+import sys
+thread, main = sys.argv[1:]
+text = open(thread).read()
+old = "      default:\n        param.sched_priority = priority;\n        VERIFY(!pthread_setschedparam(thread->native_handle(), SCHED_FIFO, &param));\n"
+new = "      default:\n#ifdef BOOSTER_NATIVE\n        VERIFY(!pthread_setschedparam(thread->native_handle(), SCHED_OTHER, &param));\n#else\n        param.sched_priority = priority;\n        VERIFY(!pthread_setschedparam(thread->native_handle(), SCHED_FIFO, &param));\n#endif\n"
+if new not in text:
+    assert text.count(old) == 1
+    open(thread, "w").write(text.replace(old, new))
+text = open(main).read()
+old = "  param.sched_priority = 21; // One more than Motion\n  if(pthread_setschedparam(pthread_self(), SCHED_FIFO, &param))\n"
+new = "  param.sched_priority = 21; // One more than Motion\n#ifdef BOOSTER_NATIVE\n  if(false)\n#else\n  if(pthread_setschedparam(pthread_self(), SCHED_FIFO, &param))\n#endif\n"
+if new not in text:
+    assert text.count(old) == 1
+    open(main, "w").write(text.replace(old, new))
+EOF
+
+# Every robot of a match shares the sim's IPC namespace (its camera segments), so the assert log's shared memory and
+# the body-connected semaphore get a name per robot: $BHUMAN_INSTANCE appended when it is set
+python3 - Src/Libs/Platform/Robot/BHAssert.cpp Src/Apps/Booster/Main.cpp <<'EOF'
+import sys
+assert_file, main = sys.argv[1:]
+text = open(assert_file).read()
+old = '    fd = shm_open("/bhuman_assert", O_CREAT | O_RDWR, S_IRUSR | S_IWUSR);\n'
+new = ('#ifdef BOOSTER_NATIVE\n'
+       '    const char* instance = getenv("BHUMAN_INSTANCE");\n'
+       '    const std::string name = std::string("/bhuman_assert") + (instance ? std::string("_") + instance : std::string());\n'
+       '    fd = shm_open(name.c_str(), O_CREAT | O_RDWR, S_IRUSR | S_IWUSR);\n'
+       '#else\n' + old + '#endif\n')
+if new not in text:
+    assert text.count(old) == 1
+    text = text.replace(old, new)
+    if "#include <string>" not in text:
+        text = text.replace("#include <cstring>\n", "#include <cstring>\n#include <string>\n", 1)
+    if "#include <cstdlib>" not in text:
+        text = text.replace("#include <cstring>\n", "#include <cstdlib>\n#include <cstring>\n", 1)
+    open(assert_file, "w").write(text)
+text = open(main).read()
+old = ('      const char* signalName = "/bhuman_body_connected";\n'
+       '      sem_t* signal;\n'
+       '      Signal() : signal(sem_open(signalName, O_CREAT, 0600, 0)) {}\n'
+       '      ~Signal() {if(signal) sem_unlink(signalName);}\n')
+new = ('#ifdef BOOSTER_NATIVE\n'
+       '      const std::string signalName = std::string("/bhuman_body_connected") + (getenv("BHUMAN_INSTANCE") ? std::string("_") + getenv("BHUMAN_INSTANCE") : std::string());\n'
+       '      sem_t* signal;\n'
+       '      Signal() : signal(sem_open(signalName.c_str(), O_CREAT, 0600, 0)) {}\n'
+       '      ~Signal() {if(signal) sem_unlink(signalName.c_str());}\n'
+       '#else\n' + old + '#endif\n')
+if new not in text:
+    assert text.count(old) == 1
+    open(main, "w").write(text.replace(old, new))
+EOF
+
+# Nobody hears the sim robot, and flite's resampler (cst_wave_resample) memcpys overlapping buffers, which x86's
+# memcpy doesn't survive (AddressSanitizer: memcpy-param-overlap, then heap corruption): print what it would say or
+# play, and neither synthesise nor play it
+python3 - Src/Libs/Platform/Linux/SoundPlayer.cpp <<'EOF'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+for old in ('      fprintf(stderr, "Saying %s\\n", text.c_str());\n#endif\n',
+            '      fprintf(stderr, "Playing %s\\n", first.fileOrText.c_str());\n'):
+    new = old + "#ifdef BOOSTER_NATIVE\n      continue;\n#endif\n"
+    if new not in text:
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+open(path, "w").write(text)
+EOF
+
+# MessageQueue::filter compacts a queue into itself, so appending a range of it copies between overlapping memory:
+# memmove, not memcpy (AddressSanitizer: memcpy-param-overlap in Debug::removeRepetitions)
+python3 - Src/Libs/Streaming/MessageQueue.cpp <<'EOF'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+for old, new in (("    std::memcpy(buffer + used, range.first.current, srcSize);\n",
+                  "    std::memmove(buffer + used, range.first.current, srcSize);\n"),
+                 ("        std::memcpy(dest, src, size);\n", "        std::memmove(dest, src, size);\n")):
+    if new not in text:
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+open(path, "w").write(text)
+EOF
+
 # The networks ask for TensorRT and CUDA, which the robot's ONNX runtime has. Use each only when this one has it.
 onnx_header=Util/CompiledNN2ONNX/include/CompiledNN2ONNX/CompiledNN.h
 python3 - "$onnx_header" <<'EOF'
@@ -124,13 +214,16 @@ open(path, "w").write(text)
 EOF
 grep -q "TensorrtExecutionProvider" $onnx_header
 
+# PATCH_ONLY=1: stop here, with the sources patched and nothing built
+[ -n "${PATCH_ONLY:-}" ] && exit 0
+
 # 2. The x86_64 SDK. It resolves FastDDS by itself (NUbots links it alone), so FastCDR, FastRTPS and foonathan are stubs.
 lib=Util/BoosterRoboticsSDK/lib/Linux
 mkdir -p $lib
-cp $SDK/lib/x86_64/libbooster_robotics_sdk.a $lib/
-echo | clang -shared -x c - -o $lib/libfastcdr.so
-echo | clang -shared -x c - -o $lib/libfastrtps.so
-ar rc $lib/libfoonathan_memory-0.7.3.a
+[ -f $lib/libbooster_robotics_sdk.a ] || cp $SDK/lib/x86_64/libbooster_robotics_sdk.a $lib/
+[ -f $lib/libfastcdr.so ] || echo | clang -shared -x c - -o $lib/libfastcdr.so
+[ -f $lib/libfastrtps.so ] || echo | clang -shared -x c - -o $lib/libfastrtps.so
+[ -f $lib/libfoonathan_memory-0.7.3.a ] || ar rc $lib/libfoonathan_memory-0.7.3.a
 
 # 3. arm64-only libraries with no x86_64 build: the wake word library gets no-op stubs, RealSense (T1 only) is empty
 mkdir -p Util/libduerwen/lib/Linux Util/librealsense2/lib/Linux
@@ -141,11 +234,12 @@ int Duerwen_wakeup_three_write_data(HWWakeup h, short *a, short *b, short *c, sh
 int Duerwen_doa_three_write_data(HWWakeup h, int *w, short *a, short *b, short *c, short *n, int len) { *w = 0; return 0; }
 int Duerwen_wakeup_unit(HWWakeup h) { return 0; }
 EOF
-clang -shared -fPIC /tmp/duerwen.c -o Util/libduerwen/lib/Linux/libduerwen_wakeup_DOA_v1.1.0_20251113.so
+duerwen=Util/libduerwen/lib/Linux/libduerwen_wakeup_DOA_v1.1.0_20251113.so
+[ -f $duerwen ] || clang -shared -fPIC /tmp/duerwen.c -o $duerwen
 # RealSense (the T1's camera) has no x86_64 library here: every rs2_ function RealSenseProvider calls returns 0.
 # The K1's threads never use it. The functions are listed from the provider's object file once it is compiled.
 rs_stub=Util/librealsense2/lib/Linux/librealsense2.so.2.55.1
-echo | clang -shared -x c - -o $rs_stub
+[ -f $rs_stub ] || echo | clang -shared -x c - -o $rs_stub
 
 # 4. Configure and build only the Booster app
 build=Build/Linux/CMake/Develop/BoosterNative

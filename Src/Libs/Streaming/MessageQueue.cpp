@@ -160,7 +160,7 @@ MessageQueue& MessageQueue::operator<<(const std::pair<const_iterator, const_ite
   size_t srcSize = range.second - range.first;
   if(ensureCapacity(used + srcSize, maxCapacity - protectedCapacity))
   {
-    std::memcpy(buffer + used, range.first.current, srcSize);
+    std::memmove(buffer + used, range.first.current, srcSize);
     used += srcSize;
   }
   else
@@ -169,7 +169,7 @@ MessageQueue& MessageQueue::operator<<(const std::pair<const_iterator, const_ite
     copyMessages(srcSize, [&](void* dest, size_t size)
     {
       if(dest)
-        std::memcpy(dest, src, size);
+        std::memmove(dest, src, size);
       src += size;
     });
   }

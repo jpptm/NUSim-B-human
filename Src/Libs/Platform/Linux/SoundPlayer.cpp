@@ -234,6 +234,9 @@ void SoundPlayer::flush()
 #ifdef TARGET_ROBOT
       fprintf(stderr, "Saying %s\n", text.c_str());
 #endif
+#ifdef BOOSTER_NATIVE
+      continue;
+#endif
       if(!first.mute)
       {
         flite_feat_set_float(soundPlayer.voice->features, "duration_stretch", first.ttsDurationStretchFactor);
@@ -268,6 +271,9 @@ void SoundPlayer::flush()
       if(first.fileOrText == "DerShredder.wav" && (random() & 1))
         first.fileOrText = "Sabine.wav";
       fprintf(stderr, "Playing %s\n", first.fileOrText.c_str());
+#ifdef BOOSTER_NATIVE
+      continue;
+#endif
 #endif
       if(!first.mute)
       {
